@@ -1,37 +1,29 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
+	"github.com/caarlos0/env/v11"
 	"github.com/joho/godotenv"
 )
 
 type Config struct {
-	Port        string
-	Env         string
-	DatabaseURL string
-	CatalogURL  string
+	Port        string `env:"PORT" envDefault:"8080"`
+	DatabaseURL string `env:"DATABASE_URL,required,notEmpty"`
+	CatalogURL  string `env:"CATALOG_SERVICE_URL,required,notEmpty"`
 }
 
 func Load() (Config, error) {
 	if os.Getenv("ENV") != "prod" {
-		_ = godotenv.Load()
+		if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return Config{}, fmt.Errorf("load .env: %w", err)
+		}
 	}
-	cfg := Config{
-		Port:        os.Getenv("PORT"),
-		Env:         os.Getenv("ENV"),
-		DatabaseURL: os.Getenv("DATABASE_URL"),
-		CatalogURL:  os.Getenv("CATALOG_SERVICE_URL"),
-	}
-	if cfg.Port == "" {
-		cfg.Port = "8080"
-	}
-	if cfg.DatabaseURL == "" {
-		return Config{}, fmt.Errorf("DATABASE_URL is required")
-	}
-	if cfg.CatalogURL == "" {
-		return Config{}, fmt.Errorf("CATALOG_SERVICE_URL is required")
+	var cfg Config
+	if err := env.Parse(&cfg); err != nil {
+		return Config{}, err
 	}
 	return cfg, nil
 }

@@ -3,6 +3,7 @@ module github.com/ahmed-wassim/wassimo-cart
 go 1.26.3
 
 require (
+	github.com/caarlos0/env/v11 v11.4.2
 	github.com/go-chi/chi/v5 v5.3.2
 	github.com/jackc/pgx/v5 v5.11.0
 	github.com/joho/godotenv v1.5.1
