@@ -12,16 +12,22 @@ import (
 )
 
 type Store struct {
+	db      database
 	queries *gen.Queries
 	catalog CatalogClient
+}
+
+type database interface {
+	gen.DBTX
+	Begin(context.Context) (pgx.Tx, error)
 }
 
 type CatalogClient interface {
 	Lookup(ctx context.Context, ids []int64) (map[int64]catalog.Item, error)
 }
 
-func NewStore(queries *gen.Queries, catalog CatalogClient) *Store {
-	return &Store{queries: queries, catalog: catalog}
+func NewStore(db database, catalog CatalogClient) *Store {
+	return &Store{db: db, queries: gen.New(db), catalog: catalog}
 }
 
 func (s *Store) Get(ctx context.Context, userID int64) (*Cart, error) {
@@ -48,21 +54,24 @@ func (s *Store) Add(ctx context.Context, userID, itemID int64, qty int) (*Cart, 
 		return nil, ErrUnavailable
 	}
 
-	cart, err := s.queries.GetCartByUser(ctx, userID)
+	tx, err := s.db.Begin(ctx)
 	if err != nil {
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return nil, fmt.Errorf("get cart: %w", err)
-		}
-		cart, err = s.queries.CreateCart(ctx, gen.CreateCartParams{UserID: userID, BranchID: item.BranchID})
-		if err != nil {
-			return nil, fmt.Errorf("create cart: %w", err)
-		}
+		return nil, fmt.Errorf("begin add transaction: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	queries := s.queries.WithTx(tx)
+	cart, err := queries.GetOrCreateCart(ctx, gen.GetOrCreateCartParams{
+		UserID: userID, BranchID: item.BranchID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("get or create cart: %w", err)
 	}
 	if cart.BranchID != item.BranchID {
 		return nil, &BranchMismatch{CartBranch: cart.BranchID, ItemBranch: item.BranchID}
 	}
 
-	_, err = s.queries.UpsertLine(ctx, gen.UpsertLineParams{
+	_, err = queries.UpsertLine(ctx, gen.UpsertLineParams{
 		CartID: int64(cart.ID), CatalogItemID: itemID,
 		Name: item.Name, PriceCents: int32(item.PriceCents), Currency: item.Currency,
 		Qty: int32(qty),
@@ -70,7 +79,14 @@ func (s *Store) Add(ctx context.Context, userID, itemID int64, qty int) (*Cart, 
 	if err != nil {
 		return nil, fmt.Errorf("upsert line: %w", err)
 	}
-	return s.loadCart(ctx, cart)
+	result, err := loadCart(ctx, queries, cart)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("commit add transaction: %w", err)
+	}
+	return result, nil
 }
 
 func (s *Store) SetQty(ctx context.Context, userID, lineID int64, qty int) (*Cart, error) {
@@ -126,7 +142,11 @@ func (s *Store) Clear(ctx context.Context, userID int64) error {
 }
 
 func (s *Store) loadCart(ctx context.Context, cart gen.Cart) (*Cart, error) {
-	rows, err := s.queries.ListLines(ctx, int64(cart.ID))
+	return loadCart(ctx, s.queries, cart)
+}
+
+func loadCart(ctx context.Context, queries *gen.Queries, cart gen.Cart) (*Cart, error) {
+	rows, err := queries.ListLines(ctx, int64(cart.ID))
 	if err != nil {
 		return nil, fmt.Errorf("list lines: %w", err)
 	}

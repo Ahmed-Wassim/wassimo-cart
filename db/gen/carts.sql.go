@@ -9,28 +9,6 @@ import (
 	"context"
 )
 
-const createCart = `-- name: CreateCart :one
-INSERT INTO carts (user_id, branch_id) VALUES ($1, $2) RETURNING id, user_id, branch_id, created_at, updated_at
-`
-
-type CreateCartParams struct {
-	UserID   int64 `json:"user_id"`
-	BranchID int64 `json:"branch_id"`
-}
-
-func (q *Queries) CreateCart(ctx context.Context, arg CreateCartParams) (Cart, error) {
-	row := q.db.QueryRow(ctx, createCart, arg.UserID, arg.BranchID)
-	var i Cart
-	err := row.Scan(
-		&i.ID,
-		&i.UserID,
-		&i.BranchID,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
 const deleteCart = `-- name: DeleteCart :exec
 DELETE FROM carts WHERE id = $1
 `
@@ -40,12 +18,12 @@ func (q *Queries) DeleteCart(ctx context.Context, id int32) error {
 	return err
 }
 
-const getCartByID = `-- name: GetCartByID :one
-SELECT id, user_id, branch_id, created_at, updated_at FROM carts WHERE id = $1
+const getCartByUser = `-- name: GetCartByUser :one
+SELECT id, user_id, branch_id, created_at, updated_at FROM carts WHERE user_id = $1
 `
 
-func (q *Queries) GetCartByID(ctx context.Context, id int32) (Cart, error) {
-	row := q.db.QueryRow(ctx, getCartByID, id)
+func (q *Queries) GetCartByUser(ctx context.Context, userID int64) (Cart, error) {
+	row := q.db.QueryRow(ctx, getCartByUser, userID)
 	var i Cart
 	err := row.Scan(
 		&i.ID,
@@ -57,12 +35,19 @@ func (q *Queries) GetCartByID(ctx context.Context, id int32) (Cart, error) {
 	return i, err
 }
 
-const getCartByUser = `-- name: GetCartByUser :one
-SELECT id, user_id, branch_id, created_at, updated_at FROM carts WHERE user_id = $1
+const getOrCreateCart = `-- name: GetOrCreateCart :one
+INSERT INTO carts (user_id, branch_id) VALUES ($1, $2)
+ON CONFLICT (user_id) DO UPDATE SET user_id = EXCLUDED.user_id
+RETURNING id, user_id, branch_id, created_at, updated_at
 `
 
-func (q *Queries) GetCartByUser(ctx context.Context, userID int64) (Cart, error) {
-	row := q.db.QueryRow(ctx, getCartByUser, userID)
+type GetOrCreateCartParams struct {
+	UserID   int64 `json:"user_id"`
+	BranchID int64 `json:"branch_id"`
+}
+
+func (q *Queries) GetOrCreateCart(ctx context.Context, arg GetOrCreateCartParams) (Cart, error) {
+	row := q.db.QueryRow(ctx, getOrCreateCart, arg.UserID, arg.BranchID)
 	var i Cart
 	err := row.Scan(
 		&i.ID,
