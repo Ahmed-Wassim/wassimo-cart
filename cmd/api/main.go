@@ -10,7 +10,6 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/ahmed-wassim/wassimo-cart/db/gen"
 	"github.com/ahmed-wassim/wassimo-cart/internal/cart"
 	"github.com/ahmed-wassim/wassimo-cart/internal/catalog"
 	"github.com/ahmed-wassim/wassimo-cart/internal/config"
@@ -30,15 +29,21 @@ func main() {
 	}
 	defer pool.Close()
 
-	store := cart.NewStore(gen.New(pool), catalog.New(cfg.CatalogURL))
-	h := cart.NewHandlers(store, pool)
+	store := cart.NewStore(pool, catalog.New(cfg.CatalogURL))
+	handlers := cart.NewHandlers(store, pool)
 
-	r := chi.NewRouter()
-	r.Use(middleware.RequestID, middleware.Recoverer, middleware.Logger)
-	r.Get("/health", h.Health)
-	r.Get("/ready", h.Ready)
-	r.Mount("/cart", h.Routes())
+	router := chi.NewRouter()
+	router.Use(middleware.RequestID, middleware.Logger, middleware.Recoverer)
+	router.Get("/health", handlers.Health)
+	router.Get("/ready", handlers.Ready)
+	router.Mount("/cart", handlers.Routes())
 
-	log.Printf("cart listening on :%s catalog=%s", cfg.Port, cfg.CatalogURL)
-	log.Fatal(http.ListenAndServe(":"+cfg.Port, r))
+	log.Printf("cart listening on :%s", cfg.Port)
+	server := &http.Server{
+		Addr:              ":" + cfg.Port,
+		Handler:           router,
+		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+	log.Fatal(server.ListenAndServe())
 }
