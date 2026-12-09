@@ -118,6 +118,9 @@ func (s *Store) SetQty(ctx context.Context, userID, lineID int64, qty int) (*Car
 	if !ok || !item.IsAvailable {
 		return nil, ErrUnavailable
 	}
+	if item.BranchID != cart.BranchID {
+		return nil, &BranchMismatch{CartBranch: cart.BranchID, ItemBranch: item.BranchID}
+	}
 	if _, err := s.queries.SetLineQty(ctx, gen.SetLineQtyParams{
 		Qty: int32(qty), ID: lineID, CartID: int64(cart.ID),
 		Name: item.Name, PriceCents: int32(item.PriceCents), Currency: item.Currency,
