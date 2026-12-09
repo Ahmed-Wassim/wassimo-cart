@@ -3,6 +3,7 @@ package cart
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 
@@ -31,6 +32,21 @@ func respond(w http.ResponseWriter, status int, payload any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func decodeJSONBody(r *http.Request, dst any) error {
+	decoder := json.NewDecoder(r.Body)
+	if err := decoder.Decode(dst); err != nil {
+		return err
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		if err == nil {
+			return errors.New("multiple JSON values")
+		}
+		return err
+	}
+	return nil
 }
 
 func fail(w http.ResponseWriter, err error) {
@@ -78,7 +94,7 @@ func (h *Handlers) Add(w http.ResponseWriter, r *http.Request) {
 		ItemID int64 `json:"item_id"`
 		Qty    int   `json:"qty"`
 	}
-	if json.NewDecoder(r.Body).Decode(&in) != nil || in.ItemID <= 0 || in.Qty <= 0 || in.Qty > 999 {
+	if decodeJSONBody(r, &in) != nil || in.ItemID <= 0 || in.Qty <= 0 || in.Qty > 999 {
 		respond(w, 400, map[string]string{"error": "invalid item or qty"})
 		return
 	}
@@ -102,13 +118,13 @@ func (h *Handlers) Set(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Qty int `json:"qty"`
+		Qty *int `json:"qty"`
 	}
-	if json.NewDecoder(r.Body).Decode(&in) != nil || in.Qty < 0 || in.Qty > 999 {
+	if decodeJSONBody(r, &in) != nil || in.Qty == nil || *in.Qty < 0 || *in.Qty > 999 {
 		respond(w, 400, map[string]string{"error": "invalid qty"})
 		return
 	}
-	cart, err := h.store.SetQty(r.Context(), owner, lineID, in.Qty)
+	cart, err := h.store.SetQty(r.Context(), owner, lineID, *in.Qty)
 	if err != nil {
 		fail(w, err)
 		return
